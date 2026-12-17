@@ -47,13 +47,29 @@ function read(file) {
   catch (err) { if (err.code !== 'ENOENT') throw err; }
 }
 
-function present(t) {
-  return read(path.join(t.dir, 'agent.txt'))?.trim() === t.agent;
+function installation(t) {
+  const stat = file => fs.lstatSync(path.join(t.dir, file), {throwIfNoEntry: false});
+  const marker = stat('agent.txt');
+  if (marker) return marker.isFile() && read(path.join(t.dir, 'agent.txt'))?.trim() === t.agent
+    ? 'managed' : 'unrecognised';
+
+  // Pre-marker releases had no version requirement. Identify both files without running them.
+  const prompt = stat(files[0]);
+  const helper = stat(files[1]);
+  if (!prompt && !helper) return 'absent';
+  if (!prompt?.isFile() || !helper?.isFile()) return 'unrecognised';
+  const text = read(path.join(t.dir, files[0])).replaceAll('\r\n', '\n');
+  const header = text.match(/^---\n([\s\S]*?)\n---(?:\n|$)/)?.[1];
+  if (!header || !/^name:[ \t]*wrapup[ \t]*$/m.test(header) || !text.includes('qdrant_memory.py'))
+    return 'unrecognised';
+  const code = read(path.join(t.dir, files[1]));
+  return code.includes('session_wrapups') && /^def cmd_save\(/m.test(code) && /^def cmd_recall\(/m.test(code)
+    ? 'legacy' : 'unrecognised';
 }
 
 function detected(t) {
   const base = t.agent === 'codex' ? '.codex' : t.base;
-  return fs.existsSync(path.join(home, base)) || present(t) ||
+  return fs.existsSync(path.join(home, base)) ||
     (t.agent === 'codex' && fs.existsSync(path.join(home, '.agents', 'skills')));
 }
 
@@ -158,12 +174,18 @@ async function main([command, ...options]) {
   const dry = has('--dry-run');
   if (has('--all') && explicit.length) throw Error('Choose --all or individual agents.');
   if (remove && has('--no-hooks')) throw Error('Uninstall removes matching Wrapup hooks.');
-  const chosen = explicit.length ? explicit : targets;
+  const chosen = (explicit.length ? explicit : targets).map(t => ({...t, state: installation(t)}));
   if (command === 'status' || command === 'doctor') {
     for (const t of chosen) {
-      const v = read(path.join(t.dir, files[0]))?.match(/^  version: "([^"]+)"/m)?.[1];
-      const intact = present(t) && fs.existsSync(path.join(t.dir, files[1]));
-      console.log(t.agent + ': ' + (intact ? v || 'installed' : v || present(t) ? 'incomplete' : 'not installed'));
+      let label = t.state;
+      if (t.state === 'absent') label = 'not installed';
+      if (t.state === 'legacy') label = 'legacy (run update to add agent.txt)';
+      if (t.state === 'managed') {
+        const prompt = read(path.join(t.dir, files[0]));
+        label = prompt && fs.existsSync(path.join(t.dir, files[1]))
+          ? prompt.match(/^  version: "([^"]+)"/m)?.[1] || 'installed' : 'incomplete';
+      }
+      console.log(t.agent + ': ' + label);
     }
     if (command === 'doctor') {
       const exe = python();
@@ -176,7 +198,14 @@ async function main([command, ...options]) {
     }
     return console.log('Qdrant: ' + await checkServer());
   }
-  const active = chosen.filter(t => command === 'install' ? explicit.length || has('--all') || detected(t) : present(t));
+  const active = chosen.filter(t => {
+    if (command === 'install') return explicit.length || has('--all') || detected(t);
+    if (t.state === 'unrecognised')
+      console.warn('Skipping ' + t.agent + ': check SKILL.md, qdrant_memory.py and agent.txt in ' + t.dir);
+    if (remove && t.state === 'legacy')
+      console.warn('Skipping ' + t.agent + ': uninstall requires a matching agent.txt.');
+    return t.state === 'managed' || (!remove && t.state === 'legacy');
+  });
   if (!active.length) throw Error(command === 'install' ?
     'No agent profiles detected. Choose --claude, --codex, --kimi or --all.' : 'No matching Wrapup installations.');
   if (remove && !dry && !has('--yes')) throw Error('Preview with --dry-run or confirm uninstall with --yes.');
@@ -185,7 +214,7 @@ async function main([command, ...options]) {
   const plan = active.map(t => {
     if (fs.existsSync(t.dir) && fs.lstatSync(t.dir).isSymbolicLink())
       throw Error('Refusing to modify a linked Wrapup directory: ' + t.dir);
-    if (!present(t) && files.some(f => fs.existsSync(path.join(t.dir, f))))
+    if (t.state === 'unrecognised')
       throw Error('Unrecognised installation in ' + t.dir + '. No files changed.');
     const contents = remove ? [] : [render(t, exe), read(path.join(source, files[1])), t.agent + '\n'];
     if (!remove && !contents[1]) throw Error('Missing helper.');
@@ -193,7 +222,8 @@ async function main([command, ...options]) {
     return {t, contents, hooks};
   });
   for (const {t, contents, hooks} of plan) {
-    console.log((dry ? 'Would ' : '') + command + ' ' + t.agent + ' in ' + t.dir + (hooks ? ' (update hooks)' : ''));
+    console.log((dry ? 'Would ' : '') + command + ' ' + t.agent + ' in ' + t.dir +
+      (t.state === 'legacy' ? ' (upgrade legacy copy and add agent.txt)' : '') + (hooks ? ' (update hooks)' : ''));
     if (dry) continue;
     if (!remove) files.forEach((f, i) => put(path.join(t.dir, f), contents[i]));
     if (hooks) {

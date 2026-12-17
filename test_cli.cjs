@@ -71,6 +71,52 @@ test('all prompts, repeat updates and uninstall preserve unrelated settings and 
   assert.ok(!fs.existsSync(file('.agents/skills/wrapup/SKILL.md')));
 });
 
+const oldPrompt = '\uFEFF---\r\nname: wrapup\r\n---\r\nRun qdrant_memory.py to save handoffs.';
+const oldHelper = 'COLLECTION = "kimi_session_wrapups"\ndef cmd_save(args): pass\ndef cmd_recall(args): pass\n';
+
+test('upgrade pre-marker profiles once, alongside managed installs', t => {
+  const {run, file, read, write} = sandbox(t);
+  const profiles = [['.claude','claude-code'], ['.agents','codex'], ['.kimi-code','kimi-code']];
+  for (const [base] of profiles) {
+    write(base + '/skills/wrapup/SKILL.md', oldPrompt);
+    write(base + '/skills/wrapup/qdrant_memory.py', oldHelper);
+  }
+  assert.equal(run('status').match(/legacy/g)?.length, 3);
+  run('uninstall --yes', 1);
+  assert.equal(run('update --dry-run').match(/legacy/g)?.length, 3);
+  assert.ok(!fs.existsSync(file('.claude/settings.json')));
+  for (const [base] of profiles) {
+    assert.equal(read(base + '/skills/wrapup/SKILL.md'), oldPrompt);
+    assert.ok(!fs.existsSync(file(base + '/skills/wrapup/agent.txt')));
+  }
+  assert.match(run('install --kimi'), /legacy/);
+  assert.equal(run('update').match(/legacy/g)?.length, 2);
+  for (const [base, agent] of profiles) {
+    const dir = base + '/skills/wrapup/';
+    assert.equal(read(dir + 'agent.txt').trim(), agent);
+    assert.ok(read(dir + 'SKILL.md').includes('version: "' + version + '"'));
+    assert.equal(read(dir + 'qdrant_memory.py'), fs.readFileSync(path.join(__dirname, 'skill/qdrant_memory.py'), 'utf8'));
+  }
+  assert.doesNotMatch(run('update'), /legacy/);
+});
+
+test('legacy detection requires both files and never overrides an existing marker', t => {
+  const {run, read, write} = sandbox(t);
+  const dir = '.agents/skills/wrapup/';
+  for (const [prompt, helper, marker] of [
+    [oldPrompt, 'print("mine")'], [oldPrompt.replace('wrapup', 'other'), oldHelper],
+    [oldPrompt, oldHelper, ''], [oldPrompt, oldHelper, 'claude-code'],
+  ]) {
+    write(dir + 'SKILL.md', prompt);
+    write(dir + 'qdrant_memory.py', helper);
+    if (marker !== undefined) write(dir + 'agent.txt', marker);
+    run('update --codex', 1);
+    run('install --codex', 1);
+    assert.equal(read(dir + 'SKILL.md'), prompt);
+    assert.equal(read(dir + 'qdrant_memory.py'), helper);
+  }
+});
+
 test('invalid settings and unrecognised files are protected', t => {
   const {run, file, write, read} = sandbox(t);
   write('.claude/settings.json', '{');

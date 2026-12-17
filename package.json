@@ -1,6 +1,6 @@
 {
   "name": "wrapup-skill",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "Local-first second brain and session handoffs for Claude Code, Codex and Kimi Code.",
   "license": "Apache-2.0",
   "author": "mrman1717",

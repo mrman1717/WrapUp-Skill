@@ -818,7 +818,8 @@ class Semantic(unittest.TestCase):
         )
         for key, value in extra.items():
             setattr(args, key, value)
-        with patch.object(m, "gather", return_value=(self.records(), [])):
+        with patch.object(m, "gather", return_value=(self.records(), [])), \
+                patch.object(m, "gather_notes", return_value=([], [])):
             _, out = run_quiet(m.cmd_recall, args)
         return json.loads(out)
 

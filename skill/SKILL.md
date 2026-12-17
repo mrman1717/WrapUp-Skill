@@ -4,7 +4,7 @@ license: Apache-2.0
 metadata:
   author: mrman1717
   github: https://github.com/mrman1717
-  version: "1.1.0"
+  version: "1.1.1"
 description: Save the current session as a handoff (a Markdown file in the project's handoffs/ folder, indexed in a local Qdrant database) and recall, show, edit or delete saved handoffs, so work carries over between sessions, after context compaction, and between different AI agents. Use when the user types {{INVOKE}}, says "wrap up", "save this session", "checkpoint", "hand off", or asks what was done or decided in an earlier session.
 ---
 

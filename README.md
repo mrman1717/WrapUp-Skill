@@ -4,7 +4,7 @@
 
 For example, save a handoff in Claude Code with `/wrapup`. Later, open the same project in Codex and ask `$wrapup recall why we changed the database`. Codex can pick up the reasoning behind the change even if you’ve forgotten the exact words you used.
 
-**Version 1.1.0** · By [mrman1717](https://github.com/mrman1717) · [Apache License 2.0](LICENSE)
+**Version 1.1.1** · By [mrman1717](https://github.com/mrman1717) · [Apache License 2.0](LICENSE)
 
 ## Features
 
@@ -70,6 +70,12 @@ By default the installer looks for existing Claude Code, Codex and Kimi Code pro
 | `npx wrapup-skill@latest uninstall --yes` | Remove managed skill files and matching Claude hooks. Handoffs, notes, backups and database storage stay in place. |
 
 Back up edits to installed skill files before updating or uninstalling. If you configured the optional Windows scheduled backup, disable it separately before removing the helper it uses. Use the invocation table below after installation.
+
+### Upgrading a copy without `agent.txt`
+
+Run `npx wrapup-skill@latest update --dry-run` to preview the upgrade. If your copy is labelled `legacy`, run the same command without `--dry-run`. Both `update` and `install` refresh the prompt and helper and add the correct marker automatically. Later updates use that marker. Uninstall only removes marked copies.
+
+The CLI recognises older copies by a `wrapup` prompt that references `qdrant_memory.py` and a helper containing Wrapup's collection name and save and recall commands. If `status` reports `unrecognised`, check both files and any existing marker. A blank or mismatched marker blocks migration. Back up the folder and review its contents before moving it aside for a fresh install.
 
 ### ZIP and PowerShell
 
