@@ -1,0 +1,107 @@
+# Wrapup — a second brain skill for AI coding agents
+
+**Wrapup is a private, local-first second brain for Claude Code, Codex and Kimi Code.** It gives your AI assistants persistent, searchable memory across sessions, projects and agents. You decide what they remember.
+
+For example, save a handoff in Claude Code with `/wrapup`. Later, open the same project in Codex and ask `$wrapup recall why we changed the database`. Codex can pick up the reasoning behind the change even if you’ve forgotten the exact words you used.
+
+**Version 1.0.2** · By [mrman1717](https://github.com/mrman1717) · [Apache License 2.0](LICENSE)
+
+## Features
+
+| Capability | How it works |
+|---|---|
+| Persistent memory | Save decisions, completed work, test results and next steps in Markdown files you can read and edit. |
+| Semantic search | Search by meaning with a local Ollama model. Word search works when the model is unavailable. |
+| Cross-project recall | Search one project or use `recall all` to find relevant work across projects. |
+| Shared agent memory | Save a handoff in one supported agent and recall it in another using the same local store. |
+| Reference notes | Keep reusable knowledge alongside handoffs, scoped to one project or available globally. |
+| Recurring preferences | Run `prefs` to identify preferences that appear repeatedly in your handoffs. |
+| Approval for lasting instructions | Review the proposed wording before the agent adds a preference to an instruction file. |
+| Local storage | Handoffs live in each project's `handoffs/` folder. A local Qdrant database indexes them for search. |
+| Automatic context recall | Claude Code loads a short brief from the latest project handoff when a session starts or resumes. |
+| Forgotten session recovery | Claude Code can reconstruct a missed handoff from an available transcript and asks before saving it. |
+| Context compaction reminders | Claude Code flags unsaved sessions before compaction so the next wrap-up can include earlier turns. |
+| Backup and recovery | Back up and restore the database manually. On Windows, schedule nightly backups with failure notifications. |
+
+## Files
+
+The distribution ZIP contains the installer, the skill, the backup scripts and their guides. Tests and contributor guides are available only in the source repository.
+
+- `skill/`: the skill. `SKILL.md` (one prompt for every agent), `qdrant_memory.py` (the helper, Python 3, no packages) and the offline tests. Full documentation in [skill/README.md](skill/README.md).
+- `install.ps1`: installs the skill for Claude Code, Codex and Kimi Code, and the Claude Code hooks.
+- `install_claude_hooks.py`: adds or updates the wrapup hooks in `~/.claude/settings.json` (called by `install.ps1`).
+- `scheduled-backup/`: a Windows scheduled task that backs up the handoff database nightly.
+- `AGENTS.md`: instructions for agents working on this repository or porting the skill.
+- [Contributing](CONTRIBUTING.md) · [Security policy](SECURITY.md) · [Release guide](RELEASING.md)
+
+## Requirements
+
+- Python 3.8 or later; no pip packages.
+- Docker (Docker Desktop on Windows and macOS) for Qdrant. The helper creates and starts the container itself; `python skill/qdrant_memory.py setup` does everything once. Without Docker, saves still write Markdown files and project recall reads them.
+
+Fresh installations use collection `session_wrapups`, container `wrapup-qdrant` and volume `wrapup-qdrant-data`. Existing installations keep their original names and data. On an upgrade, let the helper detect your existing store instead of running the fresh-install command below.
+
+```bash
+docker run -d --name wrapup-qdrant --restart unless-stopped \
+  -p 127.0.0.1:6333:6333 -v wrapup-qdrant-data:/qdrant/storage qdrant/qdrant:v1.20.0
+```
+
+## Install
+
+Download the **Wrapup-X.Y.Z.zip** asset from the [latest release](https://github.com/mrman1717/WrapUp-Skill/releases/latest). Extract it and run the installer from that folder. It writes to your user profile. Review the scripts first. Use `-DryRun` to preview the changes.
+
+```powershell
+pwsh -File install.ps1
+```
+
+| Agent | Installed at | Invocation |
+|---|---|---|
+| Claude Code | `~/.claude/skills/wrapup/` | `/wrapup`, `/wrapup recent`, `/wrapup recall <query>` |
+| Codex | `~/.agents/skills/wrapup/` | `$wrapup`, `$wrapup recent`, `$wrapup recall <query>` |
+| Kimi Code | `~/.kimi-code/skills/wrapup/` | `/wrapup` (or `/wrap up`), `/wrapup recent`, `/wrapup recall <query>` |
+
+Re-run it after changing anything in `skill/`. See [skill/README.md](skill/README.md) for what it writes, every command, backups and moving to another machine.
+
+## Port it to another agent
+
+Give the agent this repository and ask it to follow `AGENTS.md`. Add the new agent to `install.ps1` and, where needed, a runtime-notes block in `skill/SKILL.md`, rather than forking the prompt.
+
+## Privacy
+
+Handoffs can contain private project details. Never save passwords, API keys, tokens, credentials, private keys, `.env` contents or other secrets. Don't commit real handoff exports, backups or Qdrant data to this repository.
+
+## To-do
+
+These ideas are for future releases.
+
+- [ ] **Automatic knowledge linking** — Connect related decisions, projects and discoveries.
+- [ ] **Contradiction detection** — Flag conflicting information and show which account is newer.
+- [ ] **Memory consolidation** — Turn repeated handoff details into reusable notes.
+- [ ] **Proactive recall** — Suggest relevant memories during a conversation without waiting for a search.
+- [ ] **Memory freshness** — Flag information that may be out of date for review.
+- [ ] **Decision history** — Trace how a decision changed over time and why.
+- [ ] **Visual dashboard** — Browse, search and manage memories outside an AI agent.
+- [ ] **Automatic capture** — Let users opt in to saving handoffs without invoking Wrapup each time.
+
+## Preparing a distribution from source
+
+Wrapup uses [semantic versioning](https://semver.org/). Choose the highest applicable change since the last release. Run the matching command once per release in the source checkout.
+
+| Change | Command |
+|---|---|
+| Documentation or backwards-compatible fixes | `python release.py --bump patch` |
+| Backwards-compatible features | `python release.py --bump minor` |
+| Breaking changes to commands, configuration or stored data | `python release.py --bump major` |
+
+The command updates the skill metadata and the version above. Reinstall with `pwsh -File install.ps1` to refresh the agent copies. Run the tests and build the distribution.
+
+    python -m unittest test_release
+    python -m unittest discover -s skill
+    python release.py
+    python release.py --build
+
+The build checks both versions and creates `Wrapup-X.Y.Z.zip`. Use `python release.py --version` for the version number. Prefix it with `v` for the Git tag and GitHub Release. Attach the checked ZIP to that release and leave previous tags unchanged.
+
+Share only the checked ZIP. A repository clone or an automatically generated source archive bypasses this check. Review the contents before publishing. Automated checks can miss sensitive information in ordinary prose.
+
+The check runs locally and reports file names, line numbers and issue types without quoting matching text. It checks for common credentials, personal paths, network shares, machine settings and local identifiers. To block extra names or server addresses, put one literal value per line in ~/.wrapup/private-terms.txt outside the repository. The checker never includes that file in the ZIP.
