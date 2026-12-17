@@ -4,7 +4,7 @@
 
 For example, save a handoff in Claude Code with `/wrapup`. Later, open the same project in Codex and ask `$wrapup recall why we changed the database`. Codex can pick up the reasoning behind the change even if you’ve forgotten the exact words you used.
 
-**Version 1.0.2** · By [mrman1717](https://github.com/mrman1717) · [Apache License 2.0](LICENSE)
+**Version 1.1.0** · By [mrman1717](https://github.com/mrman1717) · [Apache License 2.0](LICENSE)
 
 ## Features
 
@@ -47,6 +47,31 @@ docker run -d --name wrapup-qdrant --restart unless-stopped \
 ```
 
 ## Install
+
+### npm CLI
+
+Use Node.js 18+ and Python 3.8+ on your PATH. The CLI has no third-party dependencies or automatic install scripts. Preview changes before installing.
+
+```sh
+npx --package=https://github.com/mrman1717/WrapUp-Skill/releases/latest/download/wrapup-skill.tgz wrapup-skill install --dry-run
+npx --package=https://github.com/mrman1717/WrapUp-Skill/releases/latest/download/wrapup-skill.tgz wrapup-skill install
+```
+
+The commands above fetch the npm tarball from the official GitHub Release. For the short commands below, replace the final arguments after `wrapup-skill` in the same npx command. Alternatively, install the CLI on your PATH with `npm install -g https://github.com/mrman1717/WrapUp-Skill/releases/latest/download/wrapup-skill.tgz` and use the short commands directly. Reinstall the global CLI from the latest release before updating the skills.
+
+By default the installer looks for existing Claude Code, Codex and Kimi Code profiles. Select agents explicitly with `--claude`, `--codex`, `--kimi` or `--all`. For example, `wrapup-skill install --codex` installs only the Codex skill. Claude hooks are enabled unless you pass `--no-hooks`. The installer writes under your home folder and backs up changed Claude settings. It does not install Python, start Docker or download models.
+
+| Command | Purpose |
+|---|---|
+| `wrapup-skill status` | Show installed versions and check local Qdrant connectivity. |
+| `wrapup-skill doctor` | Also check Python, Docker and Ollama availability. |
+| `wrapup-skill update` | Refresh existing installations using this CLI version. |
+| `wrapup-skill uninstall --dry-run` | Preview which installations would be removed. |
+| `wrapup-skill uninstall --yes` | Remove managed skill files and matching Claude hooks. Handoffs, notes, backups and database storage stay in place. |
+
+Back up edits to installed skill files before updating or uninstalling. If you configured the optional Windows scheduled backup, disable it separately before removing the helper it uses. Use the invocation table below after installation.
+
+### ZIP and PowerShell
 
 Download the **Wrapup-X.Y.Z.zip** asset from the [latest release](https://github.com/mrman1717/WrapUp-Skill/releases/latest). Extract it and run the installer from that folder. It writes to your user profile. Review the scripts first. Use `-DryRun` to preview the changes.
 

@@ -19,6 +19,9 @@ private-terms.txt
 *.key
 *.pfx
 *.zip
+*.tgz
+node_modules/
+.npmrc
 *.tar*
 *.db
 *.sqlite*

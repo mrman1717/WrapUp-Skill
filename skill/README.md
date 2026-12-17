@@ -22,6 +22,8 @@ If Qdrant is down, saving still writes the file, and project-scoped `recent` and
 
 ## Install
 
+With Node.js 18+ and Python 3.8+, run `npx --package=https://github.com/mrman1717/WrapUp-Skill/releases/latest/download/wrapup-skill.tgz wrapup-skill install --dry-run` to preview detected agents, then repeat without `--dry-run`. See the [CLI guide](../README.md#npm-cli) for selection, updates, diagnostics and removal. Only the CLI and skill files are needed for npm installation. For the optional scheduled backup scripts, download the release ZIP.
+
 From the repository root, in PowerShell:
 
 ```powershell

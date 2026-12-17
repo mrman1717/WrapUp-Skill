@@ -12,7 +12,7 @@ PUBLIC = frozenset(release.FILES) | {
     ".gitignore", ".gitattributes", ".githooks/pre-push", ".github/workflows/checks.yml",
     "AGENTS.md", "SECURITY.md", "CONTRIBUTING.md", "RELEASING.md",
     "release.py", "test_release.py", "skill/test_qdrant_memory.py",
-    "public_check.py", "test_public_check.py",
+    "public_check.py", "test_public_check.py", "test_cli.cjs",
 }
 # Only these reviewed synthetic fixture lines are exempt. An edit changes the digest.
 FIXTURES = {

@@ -20,3 +20,6 @@ jobs:
       - run: python -m unittest discover -s skill
       - run: python -m unittest test_release test_public_check
       - run: python release.py --build
+      - run: npm test
+      - run: npm pack --ignore-scripts
+      - run: python release.py --npm wrapup-skill-*.tgz

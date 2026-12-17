@@ -1,0 +1,44 @@
+{
+  "name": "wrapup-skill",
+  "version": "1.1.0",
+  "description": "Local-first second brain and session handoffs for Claude Code, Codex and Kimi Code.",
+  "license": "Apache-2.0",
+  "author": "mrman1717",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mrman1717/WrapUp-Skill.git"
+  },
+  "homepage": "https://github.com/mrman1717/WrapUp-Skill#readme",
+  "bugs": {
+    "url": "https://github.com/mrman1717/WrapUp-Skill/issues"
+  },
+  "keywords": [
+    "claude-code",
+    "codex",
+    "kimi-code",
+    "agent-skills",
+    "second-brain",
+    "qdrant",
+    "session-memory"
+  ],
+  "bin": {
+    "wrapup-skill": "bin/wrapup-skill.cjs"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "files": [
+    "bin/wrapup-skill.cjs",
+    "skill/SKILL.md",
+    "skill/qdrant_memory.py",
+    "skill/README.md",
+    "SECURITY.md"
+  ],
+  "scripts": {
+    "test": "node --test test_cli.cjs"
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  }
+}

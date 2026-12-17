@@ -11,6 +11,7 @@ Open an issue describing the use case or submit a focused pull request. Use [pri
 ```sh
 python -m unittest discover -s skill
 python -m unittest test_release test_public_check
+npm test
 python release.py
 python public_check.py
 ```

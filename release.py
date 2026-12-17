@@ -1,6 +1,8 @@
 """Check the Wrapup release payload locally, optionally writing a new ZIP."""
 import argparse
 import io
+import json
+import tarfile
 import os
 from pathlib import Path
 import re
@@ -13,11 +15,14 @@ from skill.qdrant_memory import SECRET_PATTERNS
 ROOT = Path(__file__).resolve().parent
 # No globs. A new file needs explicit review before it can ship.
 FILES = (
+    "package.json", "bin/wrapup-skill.cjs", "SECURITY.md",
     "README.md", "LICENSE", "install.ps1", "install_claude_hooks.py",
     "skill/README.md", "skill/SKILL.md", "skill/qdrant_memory.py",
     "scheduled-backup/README.md", "scheduled-backup/install-backup-task.ps1",
     "scheduled-backup/wrapup-backup.ps1",
 )
+NPM_FILES = frozenset(("package.json", "bin/wrapup-skill.cjs", "LICENSE", "README.md",
+                       "SECURITY.md", "skill/SKILL.md", "skill/README.md", "skill/qdrant_memory.py"))
 RULES = (
     ("user directory", r"/(?:home|Users)/(?!example\b|me\b|<)[\w.-]+"),
     ("network share", r"(?<![:/])//(?!server/share\b)[\w.-]+/[\w.$-]+"),
@@ -84,6 +89,8 @@ def package_version(payload):
     if not end or not header.startswith("---\n") or len(versions) != 1:
         raise ValueError("Expected one stable MAJOR.MINOR.PATCH version in skill/SKILL.md front matter")
     version = versions[0]
+    if json.loads(payload["package.json"]).get("version") != version:
+        raise ValueError("package.json version must match skill/SKILL.md")
     labels = re.findall(r"\*\*Version [^*\r\n]+\*\*", payload["README.md"].decode("utf-8-sig"))
     if labels != [version_label(version)]:
         raise ValueError("README.md version must match skill/SKILL.md")
@@ -102,12 +109,16 @@ def bump(root, payload, level):
     old = package_version(payload)
     new = next_version(old, level)
     replacements = {
+        "package.json": ('"version": "{}"', old, new),
         "skill/SKILL.md": ('  version: "{}"', old, new),
         "README.md": ("{}", version_label(old), version_label(new)),
     }
+    updated = payload.copy()
     for name, (template, before, after) in replacements.items():
-        updated = payload[name].replace(template.format(before).encode(), template.format(after).encode(), 1)
-        (root / name).write_bytes(updated)
+        updated[name] = payload[name].replace(template.format(before).encode(), template.format(after).encode(), 1)
+    package_version(updated)
+    for name in replacements:
+        (root / name).write_bytes(updated[name])
     print(f"Wrapup {old} -> {new}")
 
 
@@ -140,9 +151,22 @@ def checked_package(payload):
     return buffer.getvalue()
 
 
+def verify_npm(archive, payload):
+    expected = {"package/" + name: payload[name] for name in NPM_FILES}
+    with tarfile.open(archive, "r:gz") as tar:
+        for item in tar:
+            data = expected.pop(item.name, None)
+            if (data is None or not item.isfile() or item.size != len(data)
+                    or tar.extractfile(item).read() != data):
+                raise ValueError("Unapproved or mismatched npm file")
+    if expected:
+        raise ValueError("Incomplete npm tarball")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     action = parser.add_mutually_exclusive_group()
+    action.add_argument("--npm", type=Path, help="verify a packed npm archive against reviewed source")
     action.add_argument("--bump", choices=("patch", "minor", "major"), help="advance the skill and README together")
     action.add_argument("--version", action="store_true", help="print the verified project version")
     action.add_argument("--build", nargs="?", const="", metavar="PATH", help="write Wrapup-X.Y.Z.zip")
@@ -150,6 +174,10 @@ def main():
     try:
         payload = checked_payload(ROOT, private_terms())
         version = package_version(payload)
+        if args.npm:
+            verify_npm(args.npm, payload)
+            print(f"Verified {len(NPM_FILES)} npm files for {version}")
+            return 0
         if args.version:
             print(version)
             return 0
