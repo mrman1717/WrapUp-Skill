@@ -53,21 +53,21 @@ docker run -d --name wrapup-qdrant --restart unless-stopped \
 Use Node.js 18+ and Python 3.8+ on your PATH. The CLI has no third-party dependencies or automatic install scripts. Preview changes before installing.
 
 ```sh
-npx --package=https://github.com/mrman1717/WrapUp-Skill/releases/latest/download/wrapup-skill.tgz wrapup-skill install --dry-run
-npx --package=https://github.com/mrman1717/WrapUp-Skill/releases/latest/download/wrapup-skill.tgz wrapup-skill install
+npx wrapup-skill@latest install --dry-run
+npx wrapup-skill@latest install
 ```
 
-The commands above fetch the npm tarball from the official GitHub Release. For the short commands below, replace the final arguments after `wrapup-skill` in the same npx command. Alternatively, install the CLI on your PATH with `npm install -g https://github.com/mrman1717/WrapUp-Skill/releases/latest/download/wrapup-skill.tgz` and use the short commands directly. Reinstall the global CLI from the latest release before updating the skills.
+[View wrapup-skill on npm](https://www.npmjs.com/package/wrapup-skill). For a specific release, replace `@latest` with its version, for example `@1.1.0`. You can also download the npm tarball or the PowerShell installer from [GitHub Releases](https://github.com/mrman1717/WrapUp-Skill/releases/latest).
 
-By default the installer looks for existing Claude Code, Codex and Kimi Code profiles. Select agents explicitly with `--claude`, `--codex`, `--kimi` or `--all`. For example, `wrapup-skill install --codex` installs only the Codex skill. Claude hooks are enabled unless you pass `--no-hooks`. The installer writes under your home folder and backs up changed Claude settings. It does not install Python, start Docker or download models.
+By default the installer looks for existing Claude Code, Codex and Kimi Code profiles. Select agents explicitly with `--claude`, `--codex`, `--kimi` or `--all`. For example, `npx wrapup-skill@latest install --codex` installs only the Codex skill. Claude hooks are enabled unless you pass `--no-hooks`. The installer writes under your home folder and backs up changed Claude settings. It does not install Python, start Docker or download models.
 
 | Command | Purpose |
 |---|---|
-| `wrapup-skill status` | Show installed versions and check local Qdrant connectivity. |
-| `wrapup-skill doctor` | Also check Python, Docker and Ollama availability. |
-| `wrapup-skill update` | Refresh existing installations using this CLI version. |
-| `wrapup-skill uninstall --dry-run` | Preview which installations would be removed. |
-| `wrapup-skill uninstall --yes` | Remove managed skill files and matching Claude hooks. Handoffs, notes, backups and database storage stay in place. |
+| `npx wrapup-skill@latest status` | Show installed versions and check local Qdrant connectivity. |
+| `npx wrapup-skill@latest doctor` | Also check Python, Docker and Ollama availability. |
+| `npx wrapup-skill@latest update` | Refresh existing installations using this CLI version. |
+| `npx wrapup-skill@latest uninstall --dry-run` | Preview which installations would be removed. |
+| `npx wrapup-skill@latest uninstall --yes` | Remove managed skill files and matching Claude hooks. Handoffs, notes, backups and database storage stay in place. |
 
 Back up edits to installed skill files before updating or uninstalling. If you configured the optional Windows scheduled backup, disable it separately before removing the helper it uses. Use the invocation table below after installation.
 
