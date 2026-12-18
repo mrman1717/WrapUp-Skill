@@ -4,7 +4,7 @@
 
 For example, save a handoff in Claude Code with `/wrapup`. Later, open the same project in Codex and ask `$wrapup recall why we changed the database`. Codex can pick up the reasoning behind the change even if you’ve forgotten the exact words you used.
 
-**Version 1.1.1** · By [mrman1717](https://github.com/mrman1717) · [Apache License 2.0](LICENSE)
+**Version 1.1.2** · By [mrman1717](https://github.com/mrman1717) · [Apache License 2.0](LICENSE)
 
 ## Features
 
