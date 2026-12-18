@@ -36,8 +36,21 @@ The distribution ZIP contains the installer, the skill, the backup scripts and t
 
 ## Requirements
 
-- Python 3.8 or later; no pip packages.
-- Docker (Docker Desktop on Windows and macOS) for Qdrant. The helper creates and starts the container itself; `python skill/qdrant_memory.py setup` does everything once. Without Docker, saves still write Markdown files and project recall reads them.
+Check this list before you install. Wrapup runs with just Python and one supported agent, but you need Docker, Ollama and an embedding model to get everything out of it. The installer doesn't install any of these for you.
+
+| Requirement | Needed? | Why |
+|---|---|---|
+| Claude Code, Codex or Kimi Code | Required (at least one) | Wrapup is a skill for these agents. Automatic recall at session start, forgotten-session recovery and compaction reminders use hooks, so they work in Claude Code only. |
+| Python 3.8 or later | Required | Runs the helper, `qdrant_memory.py`. It uses only the standard library, so there are no pip packages to install. |
+| Node.js 18 or later | For the npm installer | Runs `npx wrapup-skill`. Not needed if you use the ZIP and PowerShell installer. |
+| PowerShell 7 (`pwsh`) | For the ZIP installer | Runs `install.ps1`. Not needed if you use npm. |
+| Docker (Docker Desktop on Windows and macOS) | Recommended | Runs the local Qdrant database (about 80 MB to download) that lets you search across projects and agents. The helper creates and starts the container itself. Without Docker, saves still go to Markdown files, but recall only searches the current project's files. |
+| Ollama | Recommended | Runs the local embedding model that powers search by meaning. Without it, recall falls back to word search, so you have to use the same words the handoff did. |
+| `embeddinggemma` model | Recommended | The default search model (about 620 MB). Run `ollama pull embeddinggemma`. |
+| `nomic-embed-text` model | Optional | A smaller alternative (about 270 MB, Apache 2.0 licence instead of the Gemma Terms of Use). Run `ollama pull nomic-embed-text`, then switch with `/wrapup config nomic-embed-text` (`$wrapup` in Codex). |
+| Windows | Optional | Only needed for the nightly scheduled backup with failure notifications. Manual backup and restore work on any system. |
+
+Allow about 1 GB of disk space for the full setup (the Qdrant image and the `embeddinggemma` model). After installing, run `npx wrapup-skill@latest doctor` to check Python, Docker and Ollama, then run `/wrapup setup` (`$wrapup setup` in Codex) once to start Qdrant.
 
 Fresh installations use collection `session_wrapups`, container `wrapup-qdrant` and volume `wrapup-qdrant-data`. Existing installations keep their original names and data. On an upgrade, let the helper detect your existing store instead of running the fresh-install command below.
 
