@@ -132,6 +132,8 @@ In Claude Code and Kimi Code (in Codex, `$wrapup` instead of `/wrapup`):
 | `/wrapup restore [file] [data\|structure\|both] [replace] [setup]` | Restores from a backup. Does a dry run first; `replace` asks before deleting anything. |
 | `/wrapup setup` | Starts Docker Desktop if needed, then creates or starts the Qdrant container, collection and indexes. |
 | `/wrapup health` | Checks Qdrant and counts handoffs. |
+| `/wrapup config keep-alive <time>` | Sets how long Ollama keeps the search model in memory after each use (default 30 minutes). |
+| `/wrapup unload` | Removes the search model from memory now. It stays installed. |
 | `/wrapup prefs [all]` | Proposes recurring preferences for `CLAUDE.md` or a project's `AGENTS.md`; writes only what you approve. |
 
 Ids can be shortened to their first 8 characters. Saying "wrap up" or "save this session" also triggers the skill.
@@ -147,6 +149,8 @@ python "$H" delete --id 1a2b3c4d                   # removes the file and the Qd
 python "$H" recent --here --limit 5                # this folder; --workdir PATH, --project NAME or --all
 python "$H" recall --here --query "oauth refresh"  # by meaning; --search words|MODEL; --all for every project
 python "$H" config --search nomic-embed-text      # default search mode (config alone shows it)
+python "$H" config --keep-alive 2h                 # how long the model stays in memory (default 30m)
+python "$H" unload                                 # remove the model from memory now
 python "$H" reindex --semantic                     # build missing search-by-meaning vectors
 python "$H" sync                                   # files -> Qdrant; Qdrant-only handoffs -> files
 python "$H" sync --prune                           # also drop index entries whose files were deleted
@@ -197,6 +201,7 @@ Agents should write the JSON to a temporary file and pass `--input`, rather than
   | `WRAPUP_AUTOSTART` | `1` (set `0` to never touch Docker) |
   | `WRAPUP_SEARCH` | the search mode (see "Search modes") |
   | `WRAPUP_OLLAMA_URL` | `http://127.0.0.1:11434` |
+  | `WRAPUP_KEEP_ALIVE` | `30m` (see "Memory use") |
   | `WRAPUP_AGENT` | `agent.txt` next to the helper, else guessed from the install folder (see "Which agent") |
 
 ## Reference notes
@@ -242,17 +247,21 @@ The two model modes score each handoff as 80% meaning (cosine similarity between
 
 **Requirements:** Ollama running at `http://127.0.0.1:11434` (`WRAPUP_OLLAMA_URL` to change it) with the model pulled (`ollama pull embeddinggemma`, `ollama pull nomic-embed-text`).
 
-**Fallback:** when the chosen model can't be used, recall uses `words` and says why in its `search` field, for example `words (embeddinggemma unavailable: Ollama isn't running at http://127.0.0.1:11434)`. That covers Ollama not running, the model not pulled, Ollama taking more than 10 seconds, and more than 20 handoffs in the search having no vector yet. It never falls back from one model to the other, because the other model's vectors may be out of date.
+**Fallback:** when the chosen model can't be used, recall uses `words` and says why in its `search` field, for example `words (embeddinggemma unavailable: Ollama isn't running at http://127.0.0.1:11434)`. That covers Ollama not running, the model not pulled, Ollama taking more than 60 seconds, and more than 20 handoffs in the search having no vector yet. It never falls back from one model to the other, because the other model's vectors may be out of date.
 
 **Storage:** each model has its own extra Qdrant collection, `session_wrapups_sem_embeddinggemma` and `session_wrapups_sem_nomic_embed_text`, keyed by the same handoff ids. The main collection is unchanged. Each vector is built from the handoff's title, summary and lists (decisions first), cut to 2,000 words, using the prompt format each model's authors recommend. Very long handoffs lose some detail (the models also have their own length limits). A hash of that text is stored with the vector, so a handoff whose text changed is re-embedded.
 
 **Keeping it current:**
 
-- `save`, `update`, `sync`, `import`, `restore` and `reindex` also update the chosen model's vectors, skipping handoffs whose vector is current. They wait at most 5 seconds (plus half a second per handoff) for Ollama, and never fail because of it: the output's `search_index` says what happened. A model Ollama has unloaded can take about 8 seconds to load, so the first save after a while may skip its vector.
+- `save`, `update`, `sync`, `import`, `restore` and `reindex` also update the chosen model's vectors, skipping handoffs whose vector is current. The handoff is stored first. They then wait up to 60 seconds (plus half a second per handoff) for each Ollama request, and never fail because of it: the output's `search_index` says what happened. `reindex --semantic` allows longer.
 - `recall` embeds up to 20 handoffs that have no current vector (for example one saved while Ollama was off) and stores them.
 - `reindex --semantic` builds every missing vector for the chosen model (`--search <model>` for another). Run it after switching model.
 - `delete`, `sync --prune` and `restore --replace` remove the vectors too.
 - `health` reports the mode, whether Ollama answers, and how many handoffs have no vector.
+
+**Waiting for Ollama:** loading a model that isn't in memory can take from a few seconds to over 30, depending on the disk. After 2 seconds the helper prints a "Waiting for Ollama" message on stderr, and the command's output then includes `ollama_wait` with the time spent. If Ollama isn't running, the command carries on without waiting.
+
+**Memory use:** each search or save asks Ollama to keep the model in memory for 30 minutes, so the next one is quick. This takes priority over Ollama's own `OLLAMA_KEEP_ALIVE` setting for these requests. Change it with `config --keep-alive <time>` or the environment variable `WRAPUP_KEEP_ALIVE`, which takes priority: a duration such as `10m` or `2h`, `0` to unload after each use, or `-1` to never unload. `unload` frees the memory straight away. It only unloads the two embedding models above, never another model, but if another program uses the same embedding model it will have to load it again too.
 
 **Backups:** the vectors aren't in the zip, because they can be rebuilt. `structure.json` records the search mode and the models' collections. Restoring the data rebuilds the chosen model's vectors when Ollama is running; otherwise run `reindex --semantic` afterwards.
 

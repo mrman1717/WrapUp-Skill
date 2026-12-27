@@ -880,6 +880,108 @@ class Semantic(unittest.TestCase):
         self.assertTrue(m.document_prompt("embeddinggemma", record).startswith("title: Synthetic | text: "))
 
 
+class Ollama(unittest.TestCase):
+    """The requests sent to Ollama, against a stand-in urlopen."""
+
+    def setUp(self):
+        self.folder = tempfile.TemporaryDirectory()
+        self.config = os.path.join(self.folder.name, "config.json")
+        self.sent = []
+        self.loaded = []
+        self.delay = 0
+        self.stuck = False
+        environ = {k: v for k, v in os.environ.items() if k != "WRAPUP_KEEP_ALIVE"}
+        self.patches = [
+            patch.dict(os.environ, environ, clear=True),
+            patch.object(m, "CONFIG_FILE", self.config),
+            patch.object(m, "STATE_DIR", self.folder.name),
+            patch.object(m, "urlopen", side_effect=self.answer),
+            patch.dict(m.OLLAMA_WAIT, clear=True),
+        ]
+        for item in self.patches:
+            item.start()
+
+    def tearDown(self):
+        for item in reversed(self.patches):
+            item.stop()
+        self.folder.cleanup()
+
+    def answer(self, req, timeout):
+        if isinstance(req, str):
+            self.assertTrue(req.endswith("/api/ps"))
+            return io.BytesIO(json.dumps({"models": self.loaded}).encode())
+        body = json.loads(req.data.decode())
+        self.sent.append((req.full_url.rsplit("/", 1)[1], body, timeout))
+        time.sleep(self.delay)
+        if req.full_url.endswith("/api/generate"):
+            if not self.stuck:
+                self.loaded = [item for item in self.loaded if item["name"] != body["model"]]
+            return io.BytesIO(b"{}")
+        return io.BytesIO(json.dumps({"embeddings": [[1.0]] * len(body["input"])}).encode())
+
+    def set_config(self, **values):
+        args = SimpleNamespace(**dict({"search": None, "notes_dir": None, "keep_alive": None}, **values))
+        return json.loads(run_quiet(m.cmd_config, args)[1])
+
+    def test_keep_alive_is_sent_and_configurable(self):
+        m.ollama_embed("embeddinggemma", ["a"], 60)
+        self.assertEqual(self.set_config(keep_alive="2h")["keep_alive"], "2h")
+        m.ollama_embed("embeddinggemma", ["a"], 60)
+        self.set_config(keep_alive="0")  # sent as a number: Ollama rejects "-1" without a unit
+        m.ollama_embed("embeddinggemma", ["a"], 60)
+        os.environ["WRAPUP_KEEP_ALIVE"] = "-1"
+        m.ollama_embed("embeddinggemma", ["a"], 60)
+        self.assertEqual([body["keep_alive"] for _, body, _ in self.sent], ["30m", "2h", 0, -1])
+        self.assertIn("WRAPUP_KEEP_ALIVE", self.set_config(keep_alive="5m")["warnings"][0])
+
+    def test_invalid_keep_alive_is_refused_and_not_saved(self):
+        for value in ("", "soon", "30", "30 minutes", "-5m"):
+            with self.subTest(value=value), self.assertRaises(m.WrapupError):
+                self.set_config(keep_alive=value, search="words")
+        self.assertFalse(os.path.exists(self.config))
+
+    def test_slow_request_says_it_is_waiting(self):
+        self.delay = 0.3
+        err, out = io.StringIO(), io.StringIO()
+        with patch.object(m, "OLLAMA_NOTICE_AFTER", 0.05), contextlib.redirect_stderr(err), contextlib.redirect_stdout(out):
+            m.ollama_embed("embeddinggemma", ["a"], 60)
+            m.emit({"ok": True})
+        self.assertIn("Waiting for Ollama (embeddinggemma)", err.getvalue())
+        self.assertIn("Waited", json.loads(out.getvalue())["ollama_wait"])
+
+    def test_quick_request_says_nothing(self):
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            m.ollama_embed("embeddinggemma", ["a"], 60)
+        self.assertEqual((err.getvalue(), m.OLLAMA_WAIT), ("", {}))
+
+    def test_searches_and_saves_allow_a_cold_start(self):
+        with patch.object(m, "semantic_stored", return_value={}), patch.object(m, "semantic_store"):
+            records = [synthetic(self.folder.name, id="00000000-0000-4000-8000-00000000000a")]
+            m.semantic_update("embeddinggemma", records)
+            m.meaning_scores("embeddinggemma", "query", records)
+        self.assertTrue(all(timeout >= 60 for _, _, timeout in self.sent))
+
+    def test_unload_leaves_other_models_alone(self):
+        self.loaded = [{"name": "embeddinggemma:latest", "size": 670000000}, {"name": "llama3:8b", "size": 5}]
+        result = json.loads(run_quiet(m.cmd_unload, SimpleNamespace())[1])
+        self.assertEqual((result["unloaded"], result["freed_mb"]), (["embeddinggemma:latest"], 670))
+        self.assertEqual([(path, body) for path, body, _ in self.sent], [("generate", {"model": "embeddinggemma:latest", "keep_alive": 0})])
+        self.assertEqual([item["name"] for item in self.loaded], ["llama3:8b"])
+
+    def test_unload_with_nothing_loaded_or_no_ollama(self):
+        result = json.loads(run_quiet(m.cmd_unload, SimpleNamespace())[1])
+        self.assertEqual((result["ok"], result["unloaded"], self.sent), (True, [], []))
+        with patch.object(m, "urlopen", side_effect=m.URLError("refused")), self.assertRaises(m.WrapupError):
+            m.cmd_unload(SimpleNamespace())
+
+    def test_unload_reports_a_model_that_stays(self):
+        self.loaded = [{"name": "embeddinggemma:latest", "size": 1}]
+        self.stuck = True
+        with patch.object(m.time, "monotonic", side_effect=[0, 10]), self.assertRaises(m.WrapupError):
+            m.cmd_unload(SimpleNamespace())
+
+
 class Notes(unittest.TestCase):
     def setUp(self):
         self.folder = tempfile.TemporaryDirectory()

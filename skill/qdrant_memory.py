@@ -7,10 +7,11 @@ cross-project index and backup). Python 3.8+ standard library only.
 
 Commands: save, get, update, delete, recent, recall, sync, reindex, brief, export,
 import, backup, restore, setup, health, pre-compact, session-end, from-transcript,
-note, note-update, notes, prefs, prefs-mark, config.
+note, note-update, notes, prefs, prefs-mark, config, unload.
 Run with --help, or <command> --help, for details.
 """
 import argparse
+import contextlib
 import hashlib
 import json
 import math
@@ -20,6 +21,7 @@ import posixpath
 import re
 import subprocess
 import sys
+import threading
 import time
 import uuid
 import zipfile
@@ -59,8 +61,12 @@ SEARCH_MODES = tuple(EMBED_MODELS) + ("words",)
 DEFAULT_SEARCH = "embeddinggemma"
 MEANING_WEIGHT = 0.8  # the rest is the word score; tested 17 Dec 2026 (see the README)
 SEMANTIC_DOC_WORDS = 2000
-QUERY_EMBED_TIMEOUT = 10  # seconds; a model Ollama has unloaded takes a few seconds to load
-WRITE_EMBED_TIMEOUT = 5  # seconds (plus half a second per handoff); saves never wait longer
+# Seconds to wait for Ollama. Loading a model it has unloaded can take over 30 s from a slow
+# disk. A write is already stored before it waits; it adds half a second per handoff.
+QUERY_EMBED_TIMEOUT = 60
+WRITE_EMBED_TIMEOUT = 60
+OLLAMA_NOTICE_AFTER = 2.0  # seconds before saying on stderr that Ollama is what we're waiting for
+DEFAULT_KEEP_ALIVE = "30m"  # how long Ollama keeps the model in memory after each use
 RECALL_EMBED_LIMIT = 20  # recall embeds up to this many handoffs that have no vector yet
 MIN_SCORE_WORDS = 0.15
 # Each model scores on its own scale. Tuned on 67 real handoffs on 17 Dec 2026: below these,
@@ -179,6 +185,7 @@ def now_iso():
 SETUP_ACTIONS = []
 
 
+OLLAMA_WAIT = {}  # seconds spent on slow Ollama requests, for the output
 SEARCH_INDEX = {}  # what the last write did to the search-by-meaning index, for the output
 
 
@@ -187,6 +194,8 @@ def emit(data):
         data["setup_actions"] = SETUP_ACTIONS
     if SEARCH_INDEX and "search_index" not in data:
         data["search_index"] = dict(SEARCH_INDEX)
+    if OLLAMA_WAIT:
+        data["ollama_wait"] = f"Waited {OLLAMA_WAIT['seconds']:.0f} s for Ollama, probably while it loaded the model."
     print(json.dumps(data, indent=2, ensure_ascii=False))
 
 
@@ -1383,6 +1392,31 @@ def search_setting(override=None):
     return DEFAULT_SEARCH, "default"
 
 
+def check_keep_alive(value, where):
+    """A keep-alive time as Ollama takes it: a duration such as 30m, 0 (unload after each use)
+    or -1 (never unload)."""
+    text = str(value).strip().lower()
+    if text in ("0", "-1"):
+        return int(text)
+    if re.match(r"^(?:[0-9]+[hms])+$", text):
+        return text
+    raise WrapupError(
+        f"Invalid keep-alive time '{value}' in {where}. Use a duration such as 30m, 2h or 90s, "
+        "0 to unload after each use, or -1 to keep the model loaded."
+    )
+
+
+def keep_alive_setting():
+    """(time, where it came from): WRAPUP_KEEP_ALIVE, else the config file, else the default."""
+    named = os.environ.get("WRAPUP_KEEP_ALIVE", "").strip()
+    if named:
+        return check_keep_alive(named, "WRAPUP_KEEP_ALIVE"), "WRAPUP_KEEP_ALIVE"
+    configured = read_config().get("keep_alive")
+    if configured is not None:
+        return check_keep_alive(configured, CONFIG_FILE), CONFIG_FILE
+    return DEFAULT_KEEP_ALIVE, "default"
+
+
 def semantic_collection(mode):
     return f"{COLLECTION}_sem_" + re.sub(r"[^a-z0-9]+", "_", mode.casefold()).strip("_")
 
@@ -1411,12 +1445,37 @@ def text_hash(mode, prompt):
     return hashlib.sha256((mode + "\n" + prompt).encode("utf-8")).hexdigest()[:32]
 
 
+@contextlib.contextmanager
+def ollama_notice(mode, timeout):
+    """Say on stderr, while it happens, that a slow command is waiting for Ollama, and record the
+    wait for the command's output."""
+    def tell():
+        print(
+            f"Waiting for Ollama ({mode}). Loading the model into memory can take up to a minute; "
+            f"giving up after {timeout:g} s.",
+            file=sys.stderr, flush=True,
+        )
+
+    timer = threading.Timer(OLLAMA_NOTICE_AFTER, tell)
+    timer.daemon = True
+    started = time.monotonic()
+    timer.start()
+    try:
+        yield
+    finally:
+        timer.cancel()
+        waited = time.monotonic() - started
+        if waited >= OLLAMA_NOTICE_AFTER:
+            OLLAMA_WAIT["seconds"] = OLLAMA_WAIT.get("seconds", 0) + waited
+
+
 def ollama_embed(mode, texts, timeout):
     """Vectors for texts from the local Ollama model. Raises WrapupError with a short reason."""
-    body = json.dumps({"model": mode, "input": list(texts)}).encode("utf-8")
+    keep_alive, _ = keep_alive_setting()
+    body = json.dumps({"model": mode, "input": list(texts), "keep_alive": keep_alive}).encode("utf-8")
     req = Request(OLLAMA_URL + "/api/embed", data=body, method="POST", headers={"Content-Type": "application/json"})
     try:
-        with urlopen(req, timeout=timeout) as response:
+        with ollama_notice(mode, timeout), urlopen(req, timeout=timeout) as response:
             data = json.loads(response.read().decode("utf-8"))
     except HTTPError as exc:
         detail = exc.read().decode("utf-8", errors="replace")
@@ -1435,6 +1494,35 @@ def ollama_embed(mode, texts, timeout):
     if len(vectors) != len(texts) or not all(vectors):
         raise WrapupError("Ollama returned no embeddings")
     return vectors
+
+
+def ollama_loaded():
+    """{name: entry} for Wrapup's embedding models that Ollama has in memory. Other models are
+    left out, so that nothing here can unload them."""
+    try:
+        with urlopen(OLLAMA_URL + "/api/ps", timeout=5) as response:
+            data = json.loads(response.read().decode("utf-8"))
+        return {
+            item["name"]: item for item in data.get("models") or []
+            if item.get("name", "").split(":")[0] in EMBED_MODELS
+        }
+    except HTTPError as exc:
+        raise WrapupError(f"Ollama returned HTTP {exc.code}") from exc
+    except (OSError, HTTPException) as exc:
+        raise WrapupError(f"Ollama isn't answering at {OLLAMA_URL}") from exc
+    except (ValueError, AttributeError, KeyError, TypeError) as exc:
+        raise WrapupError(f"unexpected answer from {OLLAMA_URL}") from exc
+
+
+def ollama_unload(name):
+    """Ask Ollama to drop a model from memory. The downloaded model stays on disk."""
+    body = json.dumps({"model": name, "keep_alive": 0}).encode("utf-8")
+    req = Request(OLLAMA_URL + "/api/generate", data=body, method="POST", headers={"Content-Type": "application/json"})
+    try:
+        with urlopen(req, timeout=15) as response:
+            response.read()
+    except (OSError, HTTPException) as exc:  # HTTPError and URLError are OSErrors
+        raise WrapupError(f"Ollama could not unload {name}: {exc}") from exc
 
 
 def semantic_stored(mode, ids):
@@ -2131,7 +2219,6 @@ def cmd_brief(args):
 
     Reads local files only (no network). Includes unsaved reminders and backup warnings.
     Gives up quietly after BRIEF_TIMEOUT seconds (for example on a slow network drive)."""
-    import threading
 
     result = {}
 
@@ -3028,17 +3115,47 @@ def search_health():
     return info
 
 
+def cmd_unload(args):
+    loaded = ollama_loaded()
+    for name in loaded:
+        ollama_unload(name)
+    deadline = time.monotonic() + 5  # Ollama frees the memory shortly after it answers
+    left = ollama_loaded() if loaded else {}
+    while left and time.monotonic() < deadline:
+        time.sleep(0.25)
+        left = ollama_loaded()
+    if left:
+        raise WrapupError(f"Still in memory: {', '.join(sorted(left))}. It may be in use; try again shortly.")
+    output = {"ok": True, "unloaded": sorted(loaded)}
+    if loaded:
+        output["freed_mb"] = round(sum(item.get("size") or 0 for item in loaded.values()) / 1e6)
+        output["note"] = "The next search or save loads the model again, which can take up to a minute."
+    else:
+        output["note"] = "No Wrapup embedding model was in memory."
+    emit(output)
+
+
 def cmd_config(args):
     if args.search:
         check_mode(args.search, "--search")
+    if args.keep_alive is not None:
+        write_config({"keep_alive": check_keep_alive(args.keep_alive, "--keep-alive")})
+    if args.search:
         write_config({"search": args.search})
     if args.notes_dir:
         write_config({"notes_dir": normalize_dir(args.notes_dir)})
     mode, source = search_setting()
     output = {"ok": True, "search": mode, "search_from": source, "modes": list(SEARCH_MODES), "config_file": CONFIG_FILE}
+    output["keep_alive"], keep_alive_source = keep_alive_setting()
+    output["keep_alive_from"] = keep_alive_source
     output["notes_dir"], output["notes_dir_from"] = notes_dir_setting()
+    overrides = []
     if args.search and source != CONFIG_FILE:
-        output["warnings"] = [f"Saved, but {source} currently overrides the config file."]
+        overrides.append(source)
+    if args.keep_alive is not None and keep_alive_source != CONFIG_FILE:
+        overrides.append(keep_alive_source)
+    if overrides:
+        output["warnings"] = [f"Saved, but {name} currently overrides the config file." for name in overrides]
     emit(output)
 
 
@@ -3361,9 +3478,15 @@ def main():
         help="instead, add search-by-meaning vectors for every handoff that lacks a current one",
     )
     reindex.add_argument("--search", choices=EMBED_MODELS, help="model for --semantic (default: the search setting)")
-    config = sub.add_parser("config", help="show or set the default search mode")
+    config = sub.add_parser("config", help="show or set the default search mode and other settings")
     config.add_argument("--search", choices=SEARCH_MODES, help="save this as the default search mode")
+    config.add_argument(
+        "--keep-alive", metavar="TIME",
+        help=f"how long Ollama keeps the model in memory after each use: 30m, 2h, 0 (unload at once) "
+        f"or -1 (never unload); default {DEFAULT_KEEP_ALIVE}",
+    )
     config.add_argument("--notes-dir", help="save this as the folder for global notes")
+    sub.add_parser("unload", help="remove Wrapup's embedding model from memory (it stays installed in Ollama)")
     note = sub.add_parser("note", help="save a reference note from JSON (title, body, tags, scope project|global)")
     note.add_argument("--input", metavar="FILE", help="read the JSON from this file instead of stdin")
     note_update = sub.add_parser("note-update", help="change a note: JSON with title, body, tags or append_body")
@@ -3422,6 +3545,7 @@ def main():
         "setup": cmd_setup,
         "health": cmd_health,
         "config": cmd_config,
+        "unload": cmd_unload,
         "note": cmd_note,
         "note-update": cmd_note_update,
         "notes": cmd_notes,
