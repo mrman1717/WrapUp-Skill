@@ -2,9 +2,37 @@
 
 **Wrapup is a private, local-first second brain for Claude Code, Codex and Kimi Code.** It gives your AI assistants persistent, searchable memory across sessions, projects and agents. You decide what they remember.
 
-For example, save a handoff in Claude Code with `/wrapup`. Later, open the same project in Codex and ask `$wrapup recall why we changed the database`. Codex can pick up the reasoning behind the change even if you’ve forgotten the exact words you used.
-
 **Version 1.2.0** · By [mrman1717](https://github.com/mrman1717) · [Apache License 2.0](LICENSE)
+
+## Quick start
+
+You need Python 3.8+, Node.js 18+ and at least one of Claude Code, Codex or Kimi Code.
+
+```sh
+npx wrapup-skill@latest install --dry-run   # preview the changes
+npx wrapup-skill@latest install
+```
+
+Start a new session in your agent and run `/wrapup` (`$wrapup` in Codex) before you finish. That's enough to save handoffs and search the current project by words. To search by meaning and across projects, add [Docker and Ollama](#requirements).
+
+## See it work
+
+Save in Claude Code on Monday, then pick it up in Codex on Thursday. This is a shortened illustration using a made-up project:
+
+```text
+Claude Code, Monday
+> /wrapup
+  Saved "Move orders from SQLite to PostgreSQL"
+  Decision: PostgreSQL, because two workers writing at once kept locking SQLite.
+  Next step: add the rollback test.
+
+Codex, Thursday, same project
+> $wrapup recall why we changed the database
+  From Monday's Claude Code handoff: two workers writing at once kept locking
+  SQLite, so you moved orders to PostgreSQL. The rollback test is still to do.
+```
+
+Each handoff is a Markdown file in your project that you can read and edit.
 
 ## Features
 
@@ -22,17 +50,6 @@ For example, save a handoff in Claude Code with `/wrapup`. Later, open the same 
 | Forgotten session recovery | Claude Code can reconstruct a missed handoff from an available transcript and asks before saving it. |
 | Context compaction reminders | Claude Code flags unsaved sessions before compaction so the next wrap-up can include earlier turns. |
 | Backup and recovery | Back up and restore the database manually. On Windows, schedule nightly backups with failure notifications. |
-
-## Files
-
-The distribution ZIP contains the installer, the skill, the backup scripts and their guides. Tests and contributor guides are available only in the source repository.
-
-- `skill/`: the skill. `SKILL.md` (one prompt for every agent), `qdrant_memory.py` (the helper, Python 3, no packages) and the offline tests. Full documentation in [skill/README.md](skill/README.md).
-- `install.ps1`: installs the skill for Claude Code, Codex and Kimi Code, and the Claude Code hooks.
-- `install_claude_hooks.py`: adds or updates the wrapup hooks in `~/.claude/settings.json` (called by `install.ps1`).
-- `scheduled-backup/`: a Windows scheduled task that backs up the handoff database nightly.
-- `AGENTS.md`: instructions for agents working on this repository or porting the skill.
-- [Contributing](CONTRIBUTING.md) · [Security policy](SECURITY.md) · [Release guide](RELEASING.md)
 
 ## Requirements
 
@@ -105,6 +122,17 @@ pwsh -File install.ps1
 | Kimi Code | `~/.kimi-code/skills/wrapup/` | `/wrapup` (or `/wrap up`), `/wrapup recent`, `/wrapup recall <query>` |
 
 Re-run it after changing anything in `skill/`. See [skill/README.md](skill/README.md) for what it writes, every command, backups and moving to another machine.
+
+## Files
+
+The distribution ZIP contains the installer, the skill, the backup scripts and their guides. Tests and contributor guides are available only in the source repository.
+
+- `skill/`: the skill. `SKILL.md` (one prompt for every agent), `qdrant_memory.py` (the helper, Python 3, no packages) and the offline tests. Full documentation in [skill/README.md](skill/README.md).
+- `install.ps1`: installs the skill for Claude Code, Codex and Kimi Code, and the Claude Code hooks.
+- `install_claude_hooks.py`: adds or updates the wrapup hooks in `~/.claude/settings.json` (called by `install.ps1`).
+- `scheduled-backup/`: a Windows scheduled task that backs up the handoff database nightly.
+- `AGENTS.md`: instructions for agents working on this repository or porting the skill.
+- [Contributing](CONTRIBUTING.md) · [Security policy](SECURITY.md) · [Release guide](RELEASING.md)
 
 ## Port it to another agent
 
